@@ -47,30 +47,25 @@ $heldOut = $config.tracks.$Track.PSObject.Properties['heldOut']?.Value
 # Hidden scenarios (scenario.privateUntilRelease in a skill scenario's task.json) stay private until the release run
 # reveals them. This workflow runs in a public repository, where every log and artifact is public, so it never runs one.
 if ($Track -eq 'skill-scenarios') {
-    $private = @(foreach ($s in $Scenario) {
-            $taskJson = Join-Path ($TasksRoot ? $TasksRoot : (Join-Path $repo 'benchmarks\tasks\tasks')) "$s\task.json"
-            $scenarioInfo = (Test-Path $taskJson) ? (Get-Content -Raw $taskJson | ConvertFrom-Json).PSObject.Properties['scenario']?.Value : $null
-            if ($scenarioInfo -and $scenarioInfo.PSObject.Properties['privateUntilRelease']?.Value -eq $true) { $s }
-        })
+    Import-Module (Join-Path $PSScriptRoot 'Refusals.psm1') -Force
+    $private = @(Get-PrivateScenarios -Scenario $Scenario -TasksRoot ($TasksRoot ? $TasksRoot : (Join-Path $repo 'benchmarks\tasks\tasks')))
     if ($private) { throw "$($private -join ', ') $(($private.Count -eq 1) ? 'is' : 'are') marked privateUntilRelease, and this workflow runs in a public repository. Run hidden scenarios on the boxes or in a private repository." }
-    # The tasks harness's own rules for this selection (for example, no CLI + skills before the held-out draw), checked
-    # now rather than in each paid job.
-    $refusal = & (Get-Process -Id $PID).Path -NoProfile -Command {
-        param($Script, $Task, $Configuration, $Model)
-        try { & $Script -Plan -Task $Task -Configuration $Configuration -Model $Model *> $null } catch { $_.Exception.Message; exit 1 }
-    } -args (Join-Path $repo 'benchmarks\tasks\run.ps1'), ($Scenario -join ','), ($Setup -join ','), ($Model -join ',')
-    if ($LASTEXITCODE) { throw "The tasks harness refuses this selection: $(@($refusal) -join ' ')" }
+    $refusal = Get-TasksHarnessRefusal -RepoRoot $repo -Scenario $Scenario -Setup $Setup -Model $Model
+    if ($refusal) { throw "The tasks harness refuses this selection: $refusal" }
 }
 # Scenarios whose installer check (G4, G5) runs on a second, clean runner (hosted runners have no Windows Sandbox). Their
 # trial jobs hand the installer over (installer-handover.ps1); a job can do that once, so each such trial is its own job.
 $installer = @(if ($Track -eq 'app-builds') { $Scenario | Where-Object { (Get-Content -Raw (Join-Path $repo "benchmarks\apps\scenarios\$_\scenario.md")) -match '(?m)^\s+installs_from_file:\s*true\s*$' } })
 
+$cellNo = 0
 $entries = foreach ($s in $Scenario) { foreach ($m in $Model) { foreach ($st in $Setup) {
             # Dev runs never run skills on a held-out app, so nobody can tune the skills to it.
             if ($heldOut -and $s -in @($heldOut.scenarios) -and $st -in @($heldOut.devRunsSkipSetups)) { continue }
+            $cellNo++
             foreach ($t in 1..$Trials) {
-                $cell = ("$s-$m-$st" -replace '[^a-z0-9-]', '-').ToLowerInvariant()
-                $e = [ordered]@{ scenario = $s; model = $m; setup = $st; trial = $t; label = "actions-$RunKey-$cell"; name = "$s $m $st #$t" }
+                # A short label: run.ps1's folder is runs\dev-<label>, and a long one pushes an app's packaged layout
+                # past Windows' 260-character path limit. name keeps the scenario, model and setup for display.
+                $e = [ordered]@{ scenario = $s; model = $m; setup = $st; trial = $t; label = "actions-$RunKey-$cellNo"; name = "$s $m $st #$t" }
                 if ($s -in $installer) { $e.cleanPc = $true }
                 $e
             } } } }

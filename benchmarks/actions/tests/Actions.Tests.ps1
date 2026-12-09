@@ -30,6 +30,14 @@ Describe 'plan-matrix.ps1' {
         $m.include[0].label | Should -Match '^[a-z0-9][a-z0-9-]*$'
     }
 
+    It 'gives every trial a run folder name of 40 characters or less, so packaged apps stay under the Windows path limit' {
+        $r = Invoke-Script 'plan-matrix.ps1' @('-Track', 'app-builds', '-Scenario', 'native-aot-photo-library,inventory-manage-app,calc', '-Model', 'claude-sonnet-5.5,claude-haiku-5.5', '-Trials', '3', '-DryRun', '-RunKey', '48364547318')
+        $r.Exit | Should -Be 0 -Because $r.Text
+        $m = ($r.Text -split "`r?`n" | Where-Object { $_ -like '{"include"*' }) | ConvertFrom-Json
+        foreach ($e in $m.include) { "dev-$($e.label)".Length | Should -BeLessOrEqual 40 -Because "run.ps1 -Dev -Label $($e.label) writes runs\dev-$($e.label)" }
+        @($m.include | ForEach-Object { "$($_.label)-$($_.trial)" } | Sort-Object -Unique).Count | Should -Be @($m.include).Count
+    }
+
     It 'refuses a run whose estimate is over the approved cap' {
         $r = Invoke-Script 'plan-matrix.ps1' @('-Track', 'app-builds', '-Scenario', 'calc', '-Model', 'claude-opus-5.5', '-MaxCredits', '100', '-RunKey', '7')
         $r.Exit | Should -Not -Be 0
@@ -62,6 +70,61 @@ Describe 'plan-matrix.ps1' {
         $r.Text | Should -Match 'privateUntilRelease'
     }
 }
+Describe 'plan-release.ps1' {
+    BeforeAll {
+        # A small release: two apps (one asks for the installer check), one skill scenario, two models.
+        $c = Get-Content -Raw (Join-Path $PSScriptRoot '..\..\runner\run-config.json') | ConvertFrom-Json
+        $c.models = @('claude-sonnet-5.5', 'claude-haiku-5.5')
+        foreach ($t in @($c.tracks.PSObject.Properties.Name | Where-Object { $_ -notin 'app-builds', 'skill-scenarios' })) { $c.tracks.PSObject.Properties.Remove($t) }
+        $c.tracks.'app-builds'.scenarios = @('calc', 'markdown-editor'); $c.tracks.'app-builds'.heldOut.scenarios = @('markdown-editor')
+        $c.tracks.'skill-scenarios'.scenarios = @('find-api-telemetry-upgrade')
+        $script:smallConfig = Join-Path $TestDrive 'run-config.json'
+        $c | ConvertTo-Json -Depth 20 | Set-Content $smallConfig
+        # Paid runs: no skill scenarios, whose CLI + skills setup the tasks harness refuses until the held-out draw.
+        $c.tracks.'skill-scenarios'.scenarios = @()
+        $script:appsConfig = Join-Path $TestDrive 'run-config-apps.json'
+        $c | ConvertTo-Json -Depth 20 | Set-Content $appsConfig
+        $script:paid = @('-Release', 'v0.9.0', '-Commit', ('a' * 40), '-ConfigPath', $appsConfig)
+        $script:base = @('-Release', 'v0.9.0', '-Commit', ('a' * 40), '-ConfigPath', $smallConfig)
+        function Read-Outputs([string]$Path) { $o = @{}; foreach ($l in Get-Content $Path) { $k, $v = $l -split '=', 2; $o[$k] = $v }; $o }
+        function Invoke-Plan([string[]]$Arguments) {
+            $saved = $env:GITHUB_OUTPUT; $env:GITHUB_OUTPUT = Join-Path $TestDrive "out-$([guid]::NewGuid().ToString('n')).txt"
+            try { $r = Invoke-Script 'plan-release.ps1' $Arguments; $r | Add-Member Outputs ((Test-Path $env:GITHUB_OUTPUT) ? (Read-Outputs $env:GITHUB_OUTPUT) : @{}); $r }
+            finally { $env:GITHUB_OUTPUT = $saved }
+        }
+    }
+
+    It 'lists every shard once, installer shards in their own matrix, with the stand-in run named apart from the release' {
+        $r = Invoke-Plan ($base + @('-StandIn', '-MaxParallel', '10'))
+        $r.Exit | Should -Be 0 -Because $r.Text
+        $r.Outputs.run_id | Should -Be 'v0.9.0-standin'
+        $r.Outputs.run_id.Length | Should -BeLessOrEqual 40
+        $general = @(foreach ($n in 1..3) { if ($r.Outputs["general_$n"]) { @(($r.Outputs["general_$n"] | ConvertFrom-Json).include) } })
+        $installer = @(($r.Outputs.installer | ConvertFrom-Json).include)
+        @($installer | Where-Object kind -ne 'installer').Count | Should -Be 0
+        $installer.Count | Should -Be 18   # markdown-editor: 2 models x 3 setups x 3 trials
+        @($general | Where-Object kind -eq 'installer').Count | Should -Be 0
+        @($general | Where-Object kind -eq 'solo-skill').Count | Should -Be 18
+        @(@($general) + @($installer) | ForEach-Object shard | Sort-Object) -join ',' | Should -Be ((1..[int]$r.Outputs.shards) -join ',')
+        [int]$r.Outputs.parallel_installer | Should -BeLessOrEqual 8
+    }
+
+    It 'refuses a paid release whose estimate is over the approved cap' {
+        $r = Invoke-Plan ($paid + @('-MaxCredits', '10'))
+        $r.Exit | Should -Not -Be 0
+        $r.Text | Should -Match 'over max_credits'
+    }
+
+    It 'never plans a release that holds a scenario marked privateUntilRelease, even a rehearsal' {
+        $tasks = Join-Path $TestDrive 'tasks'
+        New-Item -ItemType Directory -Force "$tasks\find-api-telemetry-upgrade" | Out-Null
+        @{ id = 'find-api-telemetry-upgrade'; scenario = @{ privateUntilRelease = $true } } | ConvertTo-Json | Set-Content "$tasks\find-api-telemetry-upgrade\task.json"
+        $r = Invoke-Plan ($base + @('-StandIn', '-TasksRoot', $tasks))
+        $r.Exit | Should -Not -Be 0
+        $r.Text | Should -Match 'privateUntilRelease'
+    }
+}
+
 Describe 'summarize-run.ps1' {
     It 'tables a run whose trials ran on one image' {
         New-Trial "TestDrive:\one\a\t1.json" 'barebones' 1 'actions-win25-20261129.326.1'
@@ -156,6 +219,22 @@ Describe 'prepare-runner.ps1' {
         $r.Exit | Should -Not -Be 0
         $r.Text | Should -Match 'never mixes runner images'
         Test-Path (Join-Path $TestDrive 'state') | Should -BeFalse
+    }
+
+    It 'lets a release job on a newer image run only with the run''s Windows build and Visual Studio' {
+        $saved = @{}; foreach ($n in 'GITHUB_ACTIONS', 'ImageOS', 'ImageVersion', 'GITHUB_OUTPUT') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+        try {
+            $env:GITHUB_ACTIONS = 'true'; $env:ImageOS = 'win25-vs2026'; $env:ImageVersion = '20261207.335.1'; $env:GITHUB_OUTPUT = Join-Path $TestDrive 'record.txt'
+            $rec = Invoke-Script 'prepare-runner.ps1' @('-RecordOnly', '-StateDir', (Join-Path $TestDrive 'state2'))
+            $toolchain = ((Get-Content $env:GITHUB_OUTPUT | Where-Object { $_ -like 'toolchain=*' }) -replace '^toolchain=', '')
+            $env:GITHUB_OUTPUT = $null
+            $r = Invoke-Script 'prepare-runner.ps1' @('-ExpectedToolchain', 'Windows 26100.1, Visual Studio 18.0.0', '-StateDir', (Join-Path $TestDrive 'state2'))
+        } finally { foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) } }
+        $rec.Exit | Should -Be 0 -Because $rec.Text
+        $toolchain | Should -Match '^Windows \d+\.\d+, Visual Studio '
+        $r.Exit | Should -Not -Be 0
+        $r.Text | Should -Match 'never mixes Windows builds or Visual Studio versions'
+        Test-Path (Join-Path $TestDrive 'state2') | Should -BeFalse
     }
 }
 
