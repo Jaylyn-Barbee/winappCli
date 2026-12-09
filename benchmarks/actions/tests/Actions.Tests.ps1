@@ -215,3 +215,16 @@ Describe 'installer-handover.ps1' {
         $r.Outputs | Should -Not -Match 'handover=true'
     }
 }
+
+Describe 'clean-pc-check.ps1' {
+    It 'refuses to change a machine that is not a throwaway GitHub-hosted runner' {
+        $saved = $env:GITHUB_ACTIONS
+        try {
+            $env:GITHUB_ACTIONS = $null
+            $r = Invoke-Script 'clean-pc-check.ps1' @('-Bundle', (Join-Path $TestDrive 'none'), '-Out', (Join-Path $TestDrive 'out'))
+        } finally { $env:GITHUB_ACTIONS = $saved }
+        $r.Exit | Should -Not -Be 0
+        ($r.Text -replace '\s*\|?\s*\r?\n\s*\|?\s*', ' ') | Should -Match 'only on a throwaway\s+GitHub-hosted runner'
+        Join-Path $TestDrive 'out' | Should -Not -Exist
+    }
+}

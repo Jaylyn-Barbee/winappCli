@@ -109,6 +109,8 @@ if ((Test-Path $request) -and -not (Test-Path (Join-Path $HandoverDir 'result\do
         foreach ($v in 'GH_TOKEN', 'GITHUB_REPOSITORY', 'GITHUB_RUN_ID', 'GITHUB_REF_NAME', 'GITHUB_WORKFLOW_REF', 'PRODUCT') { if (-not (Get-Item "env:$v" -ErrorAction SilentlyContinue)) { throw "$v isn't set" } }
         $api = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions"
         $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+        # A run that was just started can answer 404 for a short while, and any call can fail once; only the deadline ends the wait.
+        function Get-Api([string]$Path) { try { Invoke-RestMethod "$api/$Path" -Headers $headers } catch { Write-Host "  (GitHub API: $($_.Exception.Message); trying again)"; $null } }
         # This same workflow file, at this run's ref, in clean-PC mode.
         $workflow = ($env:GITHUB_WORKFLOW_REF -replace '@.*$', '') -replace '^.*/', ''
         $body = @{ ref = $env:GITHUB_REF_NAME; inputs = @{ product = $env:PRODUCT; clean_pc_request = "$env:GITHUB_RUN_ID/$RequestArtifact" }; return_run_details = $true } | ConvertTo-Json
@@ -118,13 +120,13 @@ if ((Test-Path $request) -and -not (Test-Path (Join-Path $HandoverDir 'result\do
         $artifact = $null; $status = $null
         while ((Get-Date) -lt $deadline) {
             Write-NewLog
-            $artifact = @((Invoke-RestMethod "$api/runs/$($run.workflow_run_id)/artifacts?name=clean-pc-result" -Headers $headers).artifacts | Where-Object { -not $_.expired })[0]
+            $artifact = @((Get-Api "runs/$($run.workflow_run_id)/artifacts?name=clean-pc-result").artifacts | Where-Object { $_ -and -not $_.expired })[0]
             if ($artifact) { break }
-            $status = Invoke-RestMethod "$api/runs/$($run.workflow_run_id)" -Headers $headers
+            $status = Get-Api "runs/$($run.workflow_run_id)"
             # A finished run can take a moment to list its artifact; look once more before giving up on it.
-            if ($status.status -eq 'completed') {
+            if ($status -and $status.status -eq 'completed') {
                 Start-Sleep -Seconds 15
-                $artifact = @((Invoke-RestMethod "$api/runs/$($run.workflow_run_id)/artifacts?name=clean-pc-result" -Headers $headers).artifacts)[0]
+                $artifact = @((Get-Api "runs/$($run.workflow_run_id)/artifacts?name=clean-pc-result").artifacts | Where-Object { $_ })[0]
                 if (-not $artifact) { throw "the clean-PC run ended ($($status.conclusion)) without a result: $($run.html_url)" }
                 break
             }
@@ -135,7 +137,7 @@ if ((Test-Path $request) -and -not (Test-Path (Join-Path $HandoverDir 'result\do
             throw "the clean-PC run didn't report in $TimeoutMinutes minutes: $($run.html_url)"
         }
         $zip = Join-Path $state 'result.zip'
-        Invoke-WebRequest "$api/artifacts/$($artifact.id)/zip" -Headers $headers -OutFile $zip
+        for ($i = 1; ; $i++) { try { Invoke-WebRequest "$api/artifacts/$($artifact.id)/zip" -Headers $headers -OutFile $zip; break } catch { if ($i -ge 3) { throw }; Start-Sleep -Seconds 10 } }
         Expand-Archive $zip (Join-Path $HandoverDir 'result\out') -Force
         Send-HarnessResult @{ cleanPcRun = $run.html_url }
         Write-Host 'Handed the clean-PC result to the harness.'

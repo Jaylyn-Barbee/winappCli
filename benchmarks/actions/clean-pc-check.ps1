@@ -83,6 +83,16 @@ $ignored = [UIntPtr]::Zero
 [void][CleanPc.Native]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$ignored)
 $report.path = $windowsPath
 
+# What an app on this runner can still find, recorded with the result (the fidelity of this clean PC).
+$loadScript = @'
+Add-Type -Namespace CleanPc -Name K -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string name);'
+foreach ($d in 'vcruntime140.dll', 'msvcp140.dll') { $d + '=' + ([CleanPc.K]::LoadLibraryW($d) -ne [IntPtr]::Zero) }
+'@
+# Windows PowerShell's own folder has no Visual C++ runtime, so this finds only what an app on this PC would.
+$probeLoad = powershell.exe -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($loadScript))) 2>$null
+$report.stillLoadable = @($probeLoad | Where-Object { $_ -match '=True$' } | ForEach-Object { $_ -replace '=True$', '' })
+$report.dotnetFound = [bool](Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue | Where-Object Source -NotLike "$hidden*")
+
 # --- The probe, as in the Sandbox -----------------------------------------------------------------------------------
 if (Test-Path $ProbeRoot) { Remove-Item $ProbeRoot -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $ProbeRoot 'out') | Out-Null
