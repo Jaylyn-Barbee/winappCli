@@ -1,0 +1,137 @@
+name: Scratch - G4/G5 clean-runner evidence (fork only)
+# Builds one known-good or known-bad installer from benchmarks\apps\validation (no agent, no judge, no credits), runs
+# the real harness on it (npm run validate-checks), and lets the harness hand its installer check to a clean runner,
+# exactly as a trial job in benchmark.yml does. Compare the report with fixtures.json, which is what the Sandbox gives.
+run-name: ${{ inputs.clean_pc_request != '' && format('Clean-PC installer check {0}', inputs.clean_pc_request) || format('G4/G5 evidence {0}', inputs.variant) }}
+on:
+  # Only so GitHub registers this branch-only file; that run does nothing.
+  push:
+    branches: [g4g5-fork-test]
+    paths: [.github/workflows/scratch-g4-evidence.yml]
+  workflow_dispatch:
+    inputs:
+      variant:
+        type: string
+        default: installer-good
+      product:
+        type: string
+        default: v0.8.0
+      clean_pc_request:
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: scratch-g4-${{ inputs.clean_pc_request }}-${{ inputs.variant }}-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  trial-installer:
+    if: github.event_name == 'workflow_dispatch' && inputs.clean_pc_request == '' && github.repository == 'Jaylyn-Barbee/winappCli'
+    runs-on: windows-2025
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare this runner
+        run: ./benchmarks/actions/prepare-runner.ps1
+      - name: winapp and the harness
+        env:
+          PRODUCT: ${{ inputs.product }}
+        run: |
+          Invoke-WebRequest "https://github.com/microsoft/winappCli/releases/download/$env:PRODUCT/winappcli-x64.zip" -OutFile "$env:RUNNER_TEMP\w.zip"
+          Expand-Archive "$env:RUNNER_TEMP\w.zip" C:\winapp-bench\winapp
+          Push-Location benchmarks/apps; npm ci --no-audit --no-fund; if ($LASTEXITCODE) { throw 'npm ci failed' }; Pop-Location
+          @'
+          param([string]$Variant)
+          Set-Location (Join-Path $PSScriptRoot 'benchmarks\apps')
+          $env:PATH = "C:\winapp-bench\dotnet;$env:PATH"
+          npm run validate-checks -- --only $Variant --winapp-dir C:\winapp-bench\winapp --out C:\winapp-bench\validation
+          exit $LASTEXITCODE
+          '@ | Set-Content validate-one.ps1
+      - name: Run the harness on the fixture
+        id: run
+        env:
+          WINAPP_BENCH_INSTALLER_HANDOVER: ${{ format('{0}\installer-handover', runner.temp) }}
+          VARIANT: ${{ inputs.variant }}
+        run: ./benchmarks/actions/installer-handover.ps1 -Start -Script ./validate-one.ps1 -Arguments @{ Variant = $env:VARIANT }
+      - name: Hand the installer to a clean runner
+        id: handover
+        if: steps.run.outputs.handover == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clean-pc-request-${{ inputs.variant }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-handover/request/bundle/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Check the installer on a clean runner and finish the trial
+        if: always() && steps.run.outputs.started == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT: ${{ inputs.product }}
+          WINAPP_BENCH_INSTALLER_HANDOVER: ${{ format('{0}\installer-handover', runner.temp) }}
+          UPLOAD_OUTCOME: ${{ steps.handover.outcome }}
+          REQUEST_ARTIFACT: clean-pc-request-${{ inputs.variant }}-${{ github.run_attempt }}
+        run: ./benchmarks/actions/installer-handover.ps1 -Deliver -UploadOutcome $env:UPLOAD_OUTCOME -RequestArtifact $env:REQUEST_ARTIFACT
+      - name: Upload the validation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-${{ inputs.variant }}
+          path: |
+            C:\winapp-bench\validation\**\validation-report.*
+            C:\winapp-bench\validation\**\results.json
+            C:\winapp-bench\validation\**\validation-run.log
+            C:\winapp-bench\validation\**\outcome-checks\**
+          if-no-files-found: warn
+
+  clean-pc:
+    if: github.event_name == 'workflow_dispatch' && inputs.clean_pc_request != '' && github.repository == 'Jaylyn-Barbee/winappCli'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST: ${{ inputs.clean_pc_request }}
+        run: |
+          if ($env:REQUEST -notmatch '^(\d+)/(clean-pc-request-[A-Za-z0-9._-]+)$') { throw "clean_pc_request must be <run id>/clean-pc-request-<name>, not '$env:REQUEST'." }
+          $runId = $Matches[1]; $artifact = $Matches[2]
+          $from = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" | ConvertFrom-Json
+          $self = ($env:GITHUB_WORKFLOW_REF -replace '@.*$', '') -replace "^$([regex]::Escape($env:GITHUB_REPOSITORY))/", ''
+          if ($from.path -ne $self -or $from.status -eq 'completed') { throw "Run $runId isn't a running $self run." }
+          "run_id=$runId" | Add-Content $env:GITHUB_OUTPUT
+          "artifact=$artifact" | Add-Content $env:GITHUB_OUTPUT
+      - name: Download the installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.request.outputs.artifact }}
+          run-id: ${{ steps.request.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: bundle
+      - name: Install it as a teammate would
+        run: ./benchmarks/actions/clean-pc-check.ps1 -Bundle bundle -Out result
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clean-pc-result
+          path: result/
+          if-no-files-found: ignore
+          retention-days: 7
