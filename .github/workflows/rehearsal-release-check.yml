@@ -28,7 +28,8 @@ jobs:
 
       - name: Release preflight, as a box would start shard 1 of 4
         run: |
-          ./benchmarks/run.ps1 -Release v0.8.0 -Shard 1/4 -PreflightOnly *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\release-preflight.txt"
+          # A child process: run.ps1 resets its own environment, which would drop GITHUB_STEP_SUMMARY here.
+          pwsh -NoProfile -File ./benchmarks/run.ps1 -Release v0.8.0 -Shard 1/4 -PreflightOnly *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\release-preflight.txt"
           "exit code: $LASTEXITCODE" | Tee-Object -FilePath "$env:RUNNER_TEMP\release-preflight.txt" -Append
           "### Release preflight on a hosted runner (exit $LASTEXITCODE)`n``````text`n$(Get-Content -Raw "$env:RUNNER_TEMP\release-preflight.txt")`n``````" | Add-Content $env:GITHUB_STEP_SUMMARY
           exit 0
@@ -37,7 +38,7 @@ jobs:
         run: |
           $out = [System.Collections.Generic.List[string]]::new()
           $empty = Join-Path $env:RUNNER_TEMP 'empty'; New-Item -ItemType Directory -Force $empty | Out-Null
-          $r = ./benchmarks/collect.ps1 -Release v0.8.0 -From $empty *>&1 | Out-String
+          $r = pwsh -NoProfile -File ./benchmarks/collect.ps1 -Release v0.8.0 -From $empty *>&1 | Out-String
           $out.Add("collect.ps1 -Release v0.8.0 on a folder with no shard zips (exit $LASTEXITCODE):`n$($r.Trim())")
           # The full release plan with no trial files, checked by the integrity rules every tool shares.
           Import-Module ./benchmarks/runner/lib/RunPlan.psm1 -Force
