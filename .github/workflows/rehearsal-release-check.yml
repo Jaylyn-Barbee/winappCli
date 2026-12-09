@@ -1,0 +1,55 @@
+name: Rehearsal - release refusals on a hosted runner (no AI)
+
+# Fork only, never for microsoft/winappCli. Shows what a release run does on a GitHub-hosted runner today, and that an
+# empty release is refused by integrity and the dashboard. No token, no credits.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-preflight:
+    if: github.repository == 'Jaylyn-Barbee/winappCli'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout (with tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare this runner
+        run: ./benchmarks/actions/prepare-runner.ps1
+
+      - name: Release preflight, as a box would start shard 1 of 4
+        run: |
+          ./benchmarks/run.ps1 -Release v0.8.0 -Shard 1/4 -PreflightOnly *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\release-preflight.txt"
+          "exit code: $LASTEXITCODE" | Tee-Object -FilePath "$env:RUNNER_TEMP\release-preflight.txt" -Append
+          "### Release preflight on a hosted runner (exit $LASTEXITCODE)`n``````text`n$(Get-Content -Raw "$env:RUNNER_TEMP\release-preflight.txt")`n``````" | Add-Content $env:GITHUB_STEP_SUMMARY
+          exit 0
+
+      - name: An empty release must be refused (collect, integrity, dashboard)
+        run: |
+          $out = [System.Collections.Generic.List[string]]::new()
+          $empty = Join-Path $env:RUNNER_TEMP 'empty'; New-Item -ItemType Directory -Force $empty | Out-Null
+          $r = ./benchmarks/collect.ps1 -Release v0.8.0 -From $empty *>&1 | Out-String
+          $out.Add("collect.ps1 -Release v0.8.0 on a folder with no shard zips (exit $LASTEXITCODE):`n$($r.Trim())")
+          # The full release plan with no trial files, checked by the integrity rules every tool shares.
+          Import-Module ./benchmarks/runner/lib/RunPlan.psm1 -Force
+          $config = Get-Content -Raw ./benchmarks/runner/run-config.json | ConvertFrom-Json
+          $commit = (git rev-parse 'refs/tags/v0.8.0^{commit}').Trim()
+          $plan = New-RunPlan -Config $config -RunId v0.8.0 -Release v0.8.0 -Mode release -Commit $commit -HarnessCommit (git rev-parse HEAD).Trim() -Shards $config.shards
+          $rel = Join-Path $env:RUNNER_TEMP 'release\v0.8.0'; New-Item -ItemType Directory -Force (Join-Path $rel 'trials') | Out-Null
+          $plan | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $rel 'plan.json') -Encoding utf8NoBOM
+          $v = node ./benchmarks/runner/integrity.mjs --plan (Join-Path $rel 'plan.json') --trials (Join-Path $rel 'trials') 2>&1 | Out-String
+          $out.Add("integrity.mjs on the full release plan ($($plan.rows.Count) planned trials) with no trial files (exit $LASTEXITCODE):`n$($v.Trim().Substring(0, [Math]::Min(1500, $v.Trim().Length)))")
+          $d = node ./benchmarks/dashboard/build.mjs --data (Join-Path $env:RUNNER_TEMP 'release') --label 'empty release' --out (Join-Path $env:RUNNER_TEMP 'dash') 2>&1 | Out-String
+          $out.Add("dashboard build.mjs on that empty release folder (exit $LASTEXITCODE):`n$($d.Trim().Substring(0, [Math]::Min(1500, $d.Trim().Length)))")
+          $text = $out -join "`n`n"
+          $text
+          "### Empty release`n``````text`n$text`n``````" | Add-Content $env:GITHUB_STEP_SUMMARY
