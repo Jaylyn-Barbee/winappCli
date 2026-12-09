@@ -165,9 +165,9 @@ Describe 'Invoke-InstallerProbe.ps1 -HandoverDir (GitHub-hosted runners)' {
     BeforeAll {
         # Runs the probe as the harness does (Windows PowerShell), with its framework cache in TestDrive, while a stand-in
         # for the workflow answers through the handover folder.
-        function Invoke-Handover([string]$Name, [scriptblock]$Courier) {
+        function Invoke-Handover([string]$Name, [scriptblock]$Courier, [string]$Trial = 'outcome-checks') {
             $root = Join-Path $TestDrive $Name
-            $agent = "$root\app\installer"; $winapp = "$root\winapp"; $handover = "$root\handover"; $out = "$root\outcome-checks"
+            $agent = "$root\app\installer"; $winapp = "$root\winapp"; $handover = "$root\handover"; $out = "$root\$Trial"
             New-Item -ItemType Directory -Force $agent, $winapp, "$root\local", "$root\nuget" | Out-Null
             Set-Content "$agent\FieldNotes.msix" 'not a real package'; Set-Content "$winapp\winapp.exe" 'stand-in'
             @{ candidates = @(@{ path = "$agent\FieldNotes.msix"; kind = 'msix' }); dependencies = @(); fileType = '.md'; fileStem = 's'; fileMarker = 'm'; fileContent = 'c' } | ConvertTo-Json -Depth 4 | Set-Content "$root\request.json"
@@ -195,10 +195,17 @@ Describe 'Invoke-InstallerProbe.ps1 -HandoverDir (GitHub-hosted runners)' {
         "$($r.Root)\outcome-checks\installer-guest.log" | Should -Exist
     }
 
-    It 'ends as a harness error when the clean runner reports one, or when a job hands over a second installer' -Skip:(-not (Get-Command powershell.exe -ErrorAction SilentlyContinue)) {
+    It 'ends as a harness error when the clean runner reports one, and reports that same error when the harness checks the trial again' -Skip:(-not (Get-Command powershell.exe -ErrorAction SilentlyContinue)) {
         $r = Invoke-Handover 'failed' { param($h); while (-not (Test-Path "$h\request")) { Start-Sleep -Milliseconds 200 }; New-Item -ItemType Directory -Force "$h\result" | Out-Null; '{"harnessError":"installer check on a clean runner: the clean-PC run ended (failure) without a result"}' | Set-Content "$h\result\done.json" }
         $r.Result.harnessError | Should -Match 'ended \(failure\) without a result'
+        # The harness re-judges after a harness error and runs the check again: the same answer, not a second handover.
         $again = Invoke-Handover 'failed' { param($h) }
-        $again.Result.harnessError | Should -Match 'already handed one installer'
+        $again.Result.harnessError | Should -Match 'ended \(failure\) without a result'
+    }
+
+    It 'refuses a second trial''s installer in the same job' -Skip:(-not (Get-Command powershell.exe -ErrorAction SilentlyContinue)) {
+        [void](Invoke-Handover 'two' $script:answer)
+        $second = Invoke-Handover 'two' { param($h) } -Trial 'other-trial'
+        $second.Result.harnessError | Should -Match 'at most one installer trial'
     }
 }

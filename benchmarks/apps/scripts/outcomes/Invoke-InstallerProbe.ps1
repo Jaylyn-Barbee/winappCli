@@ -106,14 +106,38 @@ function Complete-Probe([string]$GuestOut, $GuestReq, $GuestRun) {
     Save-Result $res
 }
 
+function Receive-Handover($GuestReq) {
+    # Waits for the clean runner's answer (benchmarks\actions\installer-handover.ps1 -Deliver) and reports it.
+    $done = Join-Path $HandoverDir 'result\done.json'
+    $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    while (-not (Test-Path $done) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10 }
+    if (-not (Test-Path $done)) { Save-Result @{ harnessError = "the installer check on a clean runner didn't report in $TimeoutMinutes minutes"; attempts = @() }; return }
+    $d = Get-Content -Raw $done | ConvertFrom-Json
+    Write-Log "clean runner reported: $(Get-Content -Raw $done)"
+    if (Test-Path (Join-Path $HandoverDir 'result\out\clean-pc.json')) { Copy-Item (Join-Path $HandoverDir 'result\out\clean-pc.json') (Join-Path $OutDir 'installer-clean-pc.json') -Force }
+    if ($d.PSObject.Properties['harnessError'] -and $d.harnessError) { Save-Result @{ harnessError = [string]$d.harnessError; attempts = @() }; return }
+    $exit = $null; if ($d.PSObject.Properties['guestExit']) { $exit = $d.guestExit }
+    Complete-Probe -GuestOut (Join-Path $HandoverDir 'result\out') -GuestReq $GuestReq -GuestRun ([pscustomobject]@{ TimedOut = $false; GuestExit = $exit })
+}
+
 $sandboxId = $null
 $stage = Join-Path $env:LOCALAPPDATA ("winapp-benchmarks\installer-probe\" + [Guid]::NewGuid().ToString('n').Substring(0, 12))
 try {
     if ($HandoverDir) {
-        # A job's runner already ran one trial's installer check; a second would need a second clean runner and a second
-        # handover, which the workflow doesn't do. Plan each installer trial as its own job.
+        $previous = Join-Path $HandoverDir 'request\bundle'
+        if (Test-Path (Join-Path $previous 'probe.json')) {
+            # The harness checks the same trial again after a harness error (it re-judges the app it already built). This
+            # job's one clean runner already answered for this trial, so report that answer again, with its own error.
+            $was = Get-Content -Raw (Join-Path $previous 'probe.json') | ConvertFrom-Json
+            if ($was.PSObject.Properties['outDir'] -and $was.outDir -eq [IO.Path]::GetFullPath($OutDir)) {
+                Write-Log 'this trial was already handed over; reporting the clean runner''s answer again'
+                Receive-Handover (Get-Content -Raw (Join-Path $previous 'in\request.json') | ConvertFrom-Json); exit 0
+            }
+        }
+        # A job hands over one installer: a second trial would need a second clean runner and handover, which the
+        # workflow doesn't do. Plan each installer trial as its own job.
         if ((Test-Path (Join-Path $HandoverDir 'request')) -or (Test-Path (Join-Path $HandoverDir 'request.partial'))) {
-            Save-Result @{ harnessError = 'this job already handed one installer to a clean runner; a GitHub-hosted job checks at most one installer, so plan each installer trial as its own job'; attempts = @() }; exit 0
+            Save-Result @{ harnessError = 'this job already handed another trial''s installer to a clean runner; a GitHub-hosted job checks at most one installer trial, so plan each installer trial as its own job'; attempts = @() }; exit 0
         }
         $stage = Join-Path $HandoverDir 'request.partial\bundle'
     } else {
@@ -150,22 +174,15 @@ try {
         # The same folders the Sandbox maps, as files: C:\probe\scripts, in, frameworks and winapp on the clean runner.
         Copy-Item -LiteralPath $PSScriptRoot -Destination "$stage\scripts" -Recurse
         New-Item -ItemType Directory -Force "$stage\frameworks" | Out-Null
-        $index = @(Get-Content -Raw (Join-Path $frameworks 'index.json') | ConvertFrom-Json)
+        # Windows PowerShell 5.1 passes a parsed JSON array down a pipeline as one object, so assign it before enumerating.
+        $index = Get-Content -Raw (Join-Path $frameworks 'index.json') | ConvertFrom-Json
         Copy-Item (Join-Path $frameworks 'index.json') "$stage\frameworks"
-        foreach ($e in $index) { if ($e -and $e.file) { Copy-Item -LiteralPath (Join-Path $frameworks $e.file) "$stage\frameworks" } }
+        foreach ($e in @($index)) { if ($e -and $e.file) { Copy-Item -LiteralPath (Join-Path $frameworks $e.file) "$stage\frameworks" } }
         Copy-Item -LiteralPath (Resolve-Path $WinappDir).Path -Destination "$stage\winapp" -Recurse
-        [ordered]@{ provideDotnet = [bool]$ProvideDotnet; arch = $arch } | ConvertTo-Json | Set-Content "$stage\probe.json" -Encoding UTF8
+        [ordered]@{ provideDotnet = [bool]$ProvideDotnet; arch = $arch; outDir = [IO.Path]::GetFullPath($OutDir) } | ConvertTo-Json | Set-Content "$stage\probe.json" -Encoding UTF8
         Rename-Item -LiteralPath (Join-Path $HandoverDir 'request.partial') 'request'
         Write-Log "handed over $(@($guestReq.candidates).Count) candidate(s) in $HandoverDir\request; waiting for a clean runner"
-        $done = Join-Path $HandoverDir 'result\done.json'
-        $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
-        while (-not (Test-Path $done) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 10 }
-        if (-not (Test-Path $done)) { Save-Result @{ harnessError = "the installer check on a clean runner didn't report in $TimeoutMinutes minutes"; attempts = @() }; exit 0 }
-        $d = Get-Content -Raw $done | ConvertFrom-Json
-        Write-Log "clean runner reported: $(Get-Content -Raw $done)"
-        if (Test-Path (Join-Path $HandoverDir 'result\out\clean-pc.json')) { Copy-Item (Join-Path $HandoverDir 'result\out\clean-pc.json') (Join-Path $OutDir 'installer-clean-pc.json') -Force }
-        if ($d.PSObject.Properties['harnessError'] -and $d.harnessError) { Save-Result @{ harnessError = [string]$d.harnessError; attempts = @() }; exit 0 }
-        Complete-Probe -GuestOut (Join-Path $HandoverDir 'result\out') -GuestReq $guestReq -GuestRun ([pscustomobject]@{ TimedOut = $false; GuestExit = $d.guestExit })
+        Receive-Handover $guestReq
         exit 0
     }
 
