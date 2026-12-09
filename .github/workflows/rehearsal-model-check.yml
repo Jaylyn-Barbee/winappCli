@@ -1,0 +1,36 @@
+name: Rehearsal - model access check
+
+# Fork only, never for microsoft/winappCli. Runs the benchmark's preflight model check (one one-word request per agent
+# model and judge) with the benchmark token, so a blocked model shows up before the release. Well under 1 credit.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  models:
+    if: github.repository == 'Jaylyn-Barbee/winappCli'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    environment: benchmark
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare this runner
+        env:
+          WINAPP_BENCH_COPILOT_TOKEN: ${{ secrets.BENCHMARK_COPILOT_TOKEN }}
+        run: ./benchmarks/actions/prepare-runner.ps1 -RequireToken
+
+      - name: Preflight model check for every release model and its judge
+        run: |
+          pwsh -NoProfile -File ./benchmarks/run.ps1 -Dev -Label modelcheck -Track app-builds -Scenario calc -Model 'claude-sonnet-5.5,gpt-6.1-sol,claude-haiku-5.5,claude-opus-5.5' -Setup barebones -Trials 1 -NoNoise -PreflightOnly *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\models.txt"
+          $lines = @(Get-Content "$env:RUNNER_TEMP\models.txt" | Where-Object { $_ -match "didn't answer|Preflight passed|Model " })
+          "### Model check`n``````text`n$($lines -join "`n")`n``````" | Add-Content $env:GITHUB_STEP_SUMMARY
+          if (@($lines | Where-Object { $_ -match "didn't answer" }).Count) { throw 'A model did not answer; see above.' }
