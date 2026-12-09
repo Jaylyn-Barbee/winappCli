@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "methodVersion": 4,
+  "release": "v0.0.1",
+  "mode": "release",
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "runId": "v0.0.1",
+  "planHash": "sha256:51b92b8ed8b978cabeb9f9e27094ecde21d77e21d904aaf64921b76dc2f63856",
+  "planRow": 12,
+  "track": "app-builds",
+  "scenario": "calc",
+  "scenarioVersion": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "set": "tuning",
+  "setup": "barebones",
+  "model": "claude-sonnet-5.5",
+  "modelReported": null,
+  "trial": 3,
+  "copy": 1,
+  "attempt": 1,
+  "retryReasons": [],
+  "startedAt": "2027-01-12T10:31:00Z",
+  "outcome": "valid",
+  "passed": false,
+  "improvements": {
+    "met": 0,
+    "total": 4
+  },
+  "checks": [
+    {
+      "id": "builds",
+      "kind": "required",
+      "category": "works",
+      "passed": false,
+      "source": "harness"
+    }
+  ],
+  "usage": {
+    "tokens": {
+      "input": 1000,
+      "output": 100,
+      "cacheRead": 0
+    },
+    "nanoAiu": 9000000000,
+    "wallClockMs": 600000,
+    "judgeNanoAiu": null
+  },
+  "fingerprint": {
+    "hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "winappCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "winappVersion": "0.0.1",
+    "plugins": {
+      "winapp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "skillsHash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "copilotCli": "1.0.96",
+    "harness": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "os": "10.0.26100.1",
+    "dotnetSdk": "10.0.100",
+    "msbuild": "18.0",
+    "windowsAppSdk": null
+  },
+  "machine": {
+    "box": "box-2",
+    "shard": 2,
+    "cpu": "x",
+    "cores": 32,
+    "memoryGb": 128,
+    "osBuild": "26100.1",
+    "profile": {
+      "matches": true,
+      "mismatches": []
+    }
+  }
+}

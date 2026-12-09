@@ -1,0 +1,20 @@
+{
+  "runId": "v0.0.1",
+  "release": "v0.0.1",
+  "mode": "release",
+  "verdict": "complete",
+  "problems": [],
+  "planned": 18,
+  "valid": 18,
+  "agentFailures": 0,
+  "harnessErrors": 0,
+  "missing": 0,
+  "retriedTrials": 0,
+  "cellsBelowMinimum": [],
+  "missingTrials": [],
+  "harnessErrorTrials": [],
+  "fingerprints": [
+    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ],
+  "planHash": "sha256:51b92b8ed8b978cabeb9f9e27094ecde21d77e21d904aaf64921b76dc2f63856"
+}
