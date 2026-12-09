@@ -67,12 +67,12 @@ permissions:
 # One benchmark run at a time, and a running one is never cancelled by a newer one. A clean-PC check has its own group,
 # so it never waits for (or replaces) the run that asked for it.
 concurrency:
-  group: ${{ inputs.clean_pc_request != '' && format('benchmark-clean-pc-{0}', inputs.clean_pc_request) || 'benchmark' }}
+  group: ${{ inputs.clean_pc_request != '' && format('benchmark-clean-pc-{0}', inputs.clean_pc_request) || format('benchmark-{0}', github.ref_name) }}
   cancel-in-progress: false
 
 jobs:
   plan:
-    if: github.repository == 'microsoft/winappCli' && !github.event.repository.fork && inputs.clean_pc_request == ''
+    if: github.repository == 'Jaylyn-Barbee/winappCli' && inputs.clean_pc_request == ''
     runs-on: windows-2025
     timeout-minutes: 20
     outputs:
@@ -272,7 +272,7 @@ jobs:
   # Clean-PC mode only (started by a trial job's "Check the installer on a clean runner" step): installs one trial's
   # installer on this fresh runner the way Windows Sandbox does on a box, and uploads the result for that trial.
   clean-pc:
-    if: inputs.clean_pc_request != '' && github.repository == 'microsoft/winappCli' && !github.event.repository.fork
+    if: inputs.clean_pc_request != '' && github.repository == 'Jaylyn-Barbee/winappCli'
     runs-on: windows-2025
     # The guest itself stops after 20 minutes; the trial gives up after 40, counted from when it asked.
     timeout-minutes: 30
