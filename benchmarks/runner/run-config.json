@@ -34,9 +34,7 @@
     "app-builds": {
       "runner": "apps",
       "scenarios": [
-        "calc",
-        "markdown-editor",
-        "native-aot-photo-library"
+        "markdown-editor"
       ],
       "heldOut": {
         "$comment": "Held-out apps (scenario.md set: held-out) are never run with the setups below in a dev run, so calibration can't tune skills to them; release runs include every setup. The rules for held-out scenarios are decided Dec 4 (Q5); change them here.",
@@ -48,16 +46,15 @@
         "devRunsSkipSetups": [
           "cli-plus-skills"
         ]
-      }
+      },
+      "setups": [
+        "cli-plus-skills"
+      ]
     },
     "skill-scenarios": {
       "runner": "tasks",
       "$comment": "Release skill scenarios: the 3 kept after the Dec 9 calibration audit; 4 others (package-in-place-update, manifest-new-logo, find-ui-price-range, find-ui-recipient-tokens) dropped because their checkers failed correct runs (corrected CLI + template rate 90% or more). Batch 2 stays private until a held-out draw is possible.",
-      "scenarios": [
-        "manifest-localized-name",
-        "ui-order-board-on-hold",
-        "find-ui-title-bar"
-      ],
+      "scenarios": [],
       "candidates": [
         "winforms-msix",
         "electron-msix",
@@ -127,9 +124,7 @@
   "noise": {
     "$comment": "A/A copies. Every release adds a second CLI + skills copy of the canary apps on the same box (noise within one box), and a third copy for one model on a different box (how much the box itself moves results). crossBoxShards picks the two boxes: 1 and 3 have different CPU models (Xeon Platinum 8370C and 8573C).",
     "setup": "cli-plus-skills",
-    "canaryApps": [
-      "calc"
-    ],
+    "canaryApps": [],
     "crossBoxModel": "claude-haiku-5.5",
     "crossBoxShards": [
       1,
