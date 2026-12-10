@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "runId": "v0.8.0",
+  "release": "v0.8.0",
+  "mode": "release",
+  "commit": "696222f72e80c669671845bd6c7b0286eefab987",
+  "methodVersion": 4,
+  "collectedAt": "2026-12-10T22:22:19.9874358Z",
+  "interventions": 0,
+  "shards": [
+    {
+      "shard": 1,
+      "box": "actions-win25-vs2026-20261129-326-1",
+      "verdict": "complete",
+      "timing": {
+        "starts": 1,
+        "firstStartedAt": "2026-12-10T22:02:14.2315522Z",
+        "wallMinutes": 13.1,
+        "setupMinutes": 0.7,
+        "preflightMinutes": 0.4,
+        "trialsMinutes": 12.0,
+        "pausedMinutes": 0.0,
+        "minutesPerTrial": 1.5
+      },
+      "machine": {
+        "box": "actions-win25-vs2026-20261129-326-1",
+        "shard": 1,
+        "cpu": "AMD EPYC 9V45 96-Core Processor",
+        "cores": 4,
+        "memoryGb": 16.0,
+        "osBuild": "26100.33828",
+        "region": "centralus",
+        "vmSize": "Standard_D4ads_v7",
+        "image": "win25-vs2026",
+        "imageVersion": "20261129.326.1",
+        "setupHash": null,
+        "hyperV": "Absent",
+        "profile": {
+          "matches": true,
+          "mismatches": []
+        },
+        "notes": [
+          "Runner image win25-vs2026 20261129.326.1: Visual Studio 18.12.1, node v22.23.5, git 2.56.1.windows.1 (recorded, not pinned).",
+          "Hosted runner: no setup drift check (prepare-runner.ps1 set up this runner for this job only).",
+          "Hosted runner: no Dev Box stop schedule (GitHub limits each job to 6 hours instead).",
+          "Hosted runner: the 5% retry rule applies to the whole run, not to a shard of a few trials; collect counts retries."
+        ],
+        "dotnetRuntimes": [
+          "8.0.34",
+          "9.0.23",
+          "10.0.15"
+        ],
+        "dotnetCoreRuntimes": [
+          "8.0.34",
+          "9.0.23",
+          "10.0.15"
+        ]
+      },
+      "preflightWarnings": [
+        "Ignored 54 variable(s) the starting shell carried (ACTIONS_ORCHESTRATION_ID, ACTIONS_RUNNER_RETURN_JOB_RESULT_FOR_HOSTED, CI, DRY_RUN, GITHUB_ACTION, GITHUB_ACTION_REF, GITHUB_ACTION_REPOSITORY, GITHUB_ACTIONS, ...); trials use a fresh sign-in's environment."
+      ]
+    },
+    {
+      "shard": 2,
+      "box": "actions-win25-vs2026-20261129-326-1",
+      "verdict": "complete",
+      "timing": {
+        "starts": 1,
+        "firstStartedAt": "2026-12-10T22:02:27.5097706Z",
+        "wallMinutes": 19.3,
+        "setupMinutes": 0.9,
+        "preflightMinutes": 0.4,
+        "trialsMinutes": 18.0,
+        "pausedMinutes": 0.0,
+        "minutesPerTrial": 3.0
+      },
+      "machine": {
+        "box": "actions-win25-vs2026-20261129-326-1",
+        "shard": 2,
+        "cpu": "AMD EPYC 7763 64-Core Processor",
+        "cores": 4,
+        "memoryGb": 16.0,
+        "osBuild": "26100.33828",
+        "region": "westus2",
+        "vmSize": "Standard_D4ads_v5",
+        "image": "win25-vs2026",
+        "imageVersion": "20261129.326.1",
+        "setupHash": null,
+        "hyperV": "Absent",
+        "profile": {
+          "matches": true,
+          "mismatches": []
+        },
+        "notes": [
+          "Runner image win25-vs2026 20261129.326.1: Visual Studio 18.12.1, node v22.23.5, git 2.56.1.windows.1 (recorded, not pinned).",
+          "Hosted runner: no setup drift check (prepare-runner.ps1 set up this runner for this job only).",
+          "Hosted runner: no Dev Box stop schedule (GitHub limits each job to 6 hours instead).",
+          "Hosted runner: the 5% retry rule applies to the whole run, not to a shard of a few trials; collect counts retries."
+        ],
+        "dotnetRuntimes": [
+          "8.0.34",
+          "9.0.23",
+          "10.0.15"
+        ],
+        "dotnetCoreRuntimes": [
+          "8.0.34",
+          "9.0.23",
+          "10.0.15"
+        ]
+      },
+      "preflightWarnings": [
+        "Ignored 54 variable(s) the starting shell carried (ACTIONS_ORCHESTRATION_ID, ACTIONS_RUNNER_RETURN_JOB_RESULT_FOR_HOSTED, CI, DRY_RUN, GITHUB_ACTION, GITHUB_ACTION_REF, GITHUB_ACTION_REPOSITORY, GITHUB_ACTIONS, ...); trials use a fresh sign-in's environment."
+      ]
+    }
+  ],
+  "verdict": "complete",
+  "problems": [],
+  "planned": 14,
+  "valid": 14,
+  "agentFailures": 0,
+  "harnessErrors": 0,
+  "missing": 0,
+  "retriedTrials": 0,
+  "cellsBelowMinimum": [],
+  "missingTrials": [],
+  "harnessErrorTrials": [],
+  "fingerprints": [
+    "sha256:2d0b3a0e4c4c02f3f7cba82d13895a8e61a4b90062e76b5ac627fd5fcdea19e6"
+  ],
+  "planHash": "sha256:2deb49df8a8e2d292b2df49fde1534615c2869db3aa932f0650cdb80cfa4fe4e",
+  "timing": {
+    "runStartedAt": "2026-12-10T22:02:14.2315522Z",
+    "runFinishedAt": "2026-12-10T22:21:45.4326433Z",
+    "runWallHours": 0.33,
+    "collectSeconds": 4.2
+  },
+  "notMeasured": []
+}
