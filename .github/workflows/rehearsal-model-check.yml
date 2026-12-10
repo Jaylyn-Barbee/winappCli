@@ -30,7 +30,7 @@ jobs:
 
       - name: Preflight model check for every release model and its judge
         run: |
-          pwsh -NoProfile -File ./benchmarks/run.ps1 -Dev -Label modelcheck -Track app-builds -Scenario calc -Model 'claude-haiku-5.5' -Setup barebones -Trials 1 -NoNoise -PreflightOnly *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\models.txt"
+          pwsh -NoProfile -File ./benchmarks/run.ps1 -Dev -Label modelcheck -Track app-builds -Scenario markdown-editor -Model 'claude-haiku-5.5' -Setup cli-plus-skills -Trials 1 -NoNoise -PreflightOnly *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\models.txt"
           $lines = @(Get-Content "$env:RUNNER_TEMP\models.txt" | Where-Object { $_ -match "didn't answer|Preflight passed|Model " })
           "### Model check`n``````text`n$($lines -join "`n")`n``````" | Add-Content $env:GITHUB_STEP_SUMMARY
           if (@($lines | Where-Object { $_ -match "didn't answer" }).Count) { throw 'A model did not answer; see above.' }
