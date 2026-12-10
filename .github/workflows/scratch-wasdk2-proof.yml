@@ -4,22 +4,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  unit:
-    runs-on: windows-2025
-    defaults:
-      run:
-        shell: pwsh
-        working-directory: benchmarks/apps
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-      - run: npm ci --no-audit --no-fund
-      - run: node --import tsx --test src/runner/harness-retry.test.ts
-      - run: npx tsc --noEmit
   clean-pc:
     runs-on: windows-2025
     timeout-minutes: 40
@@ -30,30 +14,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download shard 5's installer bundle
+      - name: Download the trial's app (runs-shard-3)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: clean-pc-request-shard-5-1
-          run-id: 48558120856
+          name: runs-shard-3
+          run-id: 48577871191
+          github-token: ${{ github.token }}
+          path: trial
+      - name: Download the trial's installer bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clean-pc-request-shard-3-1
+          run-id: 48577871191
           github-token: ${{ github.token }}
           path: bundle
       - name: Frameworks the original bundle offered
         run: Get-Content bundle/frameworks/index.json
-      - name: Put Windows App SDK 2.x runtime packages in the NuGet cache, as the agent's restore did
+      - name: Restore the app into its own NuGet folder, as a trial does
         run: |
-          $d = Join-Path $env:RUNNER_TEMP 'wasdk'; New-Item -ItemType Directory -Force $d | Out-Null
-          Set-Content "$d\p.csproj" '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0-windows10.0.26100.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.*" /></ItemGroup></Project>'
-          dotnet restore "$d\p.csproj"
-          Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windowsappsdk.runtime" -Directory | ForEach-Object Name
-          exit 0
-      - name: Rebuild the frameworks folder with the fixed selection
+          $proj = Get-ChildItem trial -Recurse -Filter MarkdownEditor.csproj | Where-Object { $_.FullName -match '\\app\\' } | Select-Object -First 1
+          "project: $($proj.FullName)"
+          dotnet restore $proj.FullName --packages (Join-Path $env:RUNNER_TEMP 'trial-env\dotnet\.nuget\packages') -p:Platform=x64
+          "app_dir=$($proj.DirectoryName)" | Add-Content $env:GITHUB_ENV
+          Test-Path (Join-Path $proj.DirectoryName 'obj\project.assets.json')
+          Test-Path (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.windowsappsdk.runtime')
+      - name: Rebuild the frameworks folder with the fixed probe functions
         run: |
           Import-Module ./benchmarks/apps/scripts/outcomes/OutcomeProbes.psm1 -Force
           function Write-Log([string]$m) { Write-Host $m }
           $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./benchmarks/apps/scripts/outcomes/Invoke-InstallerProbe.ps1), [ref]$null, [ref]$null)
-          $fn = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Get-StoreFrameworks' }, $true) | Select-Object -First 1
-          . ([scriptblock]::Create($fn.Extent.Text))
-          $dir = Get-StoreFrameworks -Arch x64
+          foreach ($n in 'Get-AppNuGetRoots', 'Get-StoreFrameworks') {
+            $fn = $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $n }, $true) | Select-Object -First 1
+            . ([scriptblock]::Create($fn.Extent.Text))
+          }
+          $roots = Get-AppNuGetRoots -Paths @(Join-Path $env:app_dir 'MarkdownEditor-Setup.msix')
+          "app NuGet folders: $($roots -join '; ')"
+          $dir = Get-StoreFrameworks -Arch x64 -NuGetRoots $roots
           Get-Content (Join-Path $dir 'index.json')
           Remove-Item -Recurse -Force bundle/frameworks; New-Item -ItemType Directory bundle/frameworks | Out-Null
           Copy-Item (Join-Path $dir '*') bundle/frameworks
@@ -61,12 +57,10 @@ jobs:
         run: ./benchmarks/actions/clean-pc-check.ps1 -Bundle bundle -Out result
       - name: Result
         if: always()
-        run: |
-          Get-ChildItem result | ForEach-Object Name
-          if (Test-Path result/result.json) { Get-Content result/result.json }
+        run: if (Test-Path result/result.json) { Get-Content result/result.json }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: clean-pc-result-wasdk2
+          name: clean-pc-result-wasdk2-trial-nuget
           path: result/
           if-no-files-found: ignore
