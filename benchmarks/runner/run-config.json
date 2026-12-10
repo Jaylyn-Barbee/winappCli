@@ -34,7 +34,7 @@
     "app-builds": {
       "runner": "apps",
       "scenarios": [
-        "markdown-editor"
+        "calc"
       ],
       "heldOut": {
         "$comment": "Held-out apps (scenario.md set: held-out) are never run with the setups below in a dev run, so calibration can't tune skills to them; release runs include every setup. The rules for held-out scenarios are decided Dec 4 (Q5); change them here.",
