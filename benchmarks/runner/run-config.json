@@ -2,7 +2,10 @@
   "$comment": "What a benchmark run contains. run.ps1 turns this into plan.json before the first trial. Scenario lists, models and thresholds live here so they can change without code changes; any change that affects results needs a method-changes.json entry.",
   "methodVersion": 4,
   "models": [
-    "claude-haiku-5.5"
+    "claude-sonnet-5.5",
+    "gpt-6.1-sol",
+    "claude-haiku-5.5",
+    "claude-opus-5.5"
   ],
   "setups": [
     "barebones",
