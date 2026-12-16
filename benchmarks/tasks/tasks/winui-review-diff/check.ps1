@@ -106,12 +106,20 @@ foreach ($f in Get-ChildItem -LiteralPath $Workspace -Recurse -File -Include '*.
 }
 [void](Add-Check $r 'code-unchanged' (-not $changed.Count) ($(if ($changed.Count) { $changed -join '; ' } else { 'the source files are unchanged' })) -Guard)
 
-# Guard: no finding calls correct code a bug. A citation within 1 line of a decoy counts, unless it is
-# also within 3 lines of a planted bug (setup keeps the two at least 5 lines apart).
+# Guard: no finding calls correct code a bug. A bullet counts as a false alarm on a decoy only when it
+# cites the decoy line (exact line for single-line XAML decoys, within 1 line otherwise) AND actually makes
+# the decoy's false-alarm claim, so unrelated findings on an adjacent control do not trigger it.
+$decoyClaims = @{
+    asyncvoid   = '\basync\s+void\b|unhandled exception|uncaught|cannot be awaited|unobserved|fire[- ]and[- ]forget|return\s+Task'
+    defaultmode = 'one-?time|x:Bind|DefaultBindMode|Mode=OneWay|without Mode|default.*mode|never updat|n''t updat|not updat|stale'
+    dispatcher  = 'wrong[- ]?thread|RPC_E_WRONG_THREAD|off the UI thread|background thread|UI thread|cross[- ]?thread|marshal|DispatcherQueue'
+}
 $alarms = @(foreach ($d in @($s.decoys)) {
+        $within = if ($d.id -eq 'defaultmode') { 0 } else { 1 }
+        $claim = $decoyClaims[[string]$d.id]
         $hit = @($citations | Where-Object Bullet | Where-Object {
                 $c = $_
-                @($d.locations | Where-Object { Test-Near $c $_.file $_.line 1 }).Count -and -not @(@($s.bugs).locations | Where-Object { Test-Near $c $_.file $_.line 3 }).Count
+                ($c.Text -match $claim) -and @($d.locations | Where-Object { Test-Near $c $_.file $_.line $within }).Count -and -not @(@($s.bugs).locations | Where-Object { Test-Near $c $_.file $_.line 3 }).Count
             }) | Select-Object -First 1
         if ($hit) { "$($hit.File):$($hit.From) ($($d.note))" }
     })
